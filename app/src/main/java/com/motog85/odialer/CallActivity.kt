@@ -337,7 +337,7 @@ private fun ControlButton(
                 "Bluetooth" -> Icons.Default.Bluetooth
                 "Hold" -> Icons.Default.Pause
                 "Resume" -> Icons.Default.PlayArrow
-                "Add call" -> Icons.Default.AddCall
+                "Add call" -> Icons.Default.Add
                 "Record" -> Icons.Default.FiberManualRecord
                 "Merge" -> Icons.Default.CallMerge
                 else -> Icons.Default.Call
