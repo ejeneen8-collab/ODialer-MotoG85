@@ -8,12 +8,17 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.TelecomManager
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -54,7 +59,7 @@ class MainActivity : ComponentActivity() {
     private val contacts = mutableStateListOf<Pair<String, String>>()
     private val recentCalls = mutableStateListOf<RecentCall>()
     private val setupDone = mutableStateOf(false)
-    private val selectedThemeName = mutableStateOf("Ocean Blue")
+    private val selectedThemeName = mutableStateOf("Emerald")
     private var pendingNumber = ""
     private val incomingNumber = mutableStateOf<String?>(null)
 
@@ -115,8 +120,9 @@ class MainActivity : ComponentActivity() {
             val palette = ODialerThemes.palettes.firstOrNull { it.name == selectedThemeName.value }
                 ?: ODialerThemes.palettes.first()
 
-            val green = Color(palette.primary)
-            val dark = Color(palette.text)
+            val green by animateColorAsState(Color(palette.primary), tween(240), label = "accent")
+            val dark by animateColorAsState(Color(palette.text), tween(240), label = "text")
+            val background by animateColorAsState(Color(palette.background), tween(240), label = "background")
 
             val scheme = if (palette.name == "Dark" || palette.name == "AMOLED Black")
                 darkColorScheme(primary = green, background = Color(palette.background), surface = Color(palette.background), onSurface = dark, onBackground = dark)
@@ -124,7 +130,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-                    color = Color(palette.background)
+                    color = background
                 ) {
                     if (!setupDone.value) {
                         Column(
@@ -260,33 +266,19 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                TextButton(onClick = {
-                                    page = "Dialer"
-                                }) {
-                                    Text(
-                                        "Dialer",
-                                        color = if (page == "Dialer") green
-                                        else Color.Gray
-                                    )
-                                }
-
-                                TextButton(onClick = { page = "Contacts"; requestContactsPermission() }) {
-                                    Text("Contacts", color = if (page == "Contacts") green else Color.Gray)
-                                }
-                                TextButton(onClick = {
-                                    page = "Recent"
-                                    requestCallLogPermission()
-                                    loadRecent()
-                                }) {
-                                    Text(
-                                        "Recent",
-                                        color = if (page == "Recent") green
-                                        else Color.Gray
-                                    )
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("Dialer" to Icons.Default.Dialpad, "Recent" to Icons.Default.History, "Contacts" to Icons.Default.Person).forEach { (name, icon) ->
+                                    val selected = page == name
+                                    val tint by animateColorAsState(if (selected) green else dark.copy(alpha = 0.60f), tween(220), label = "tab tint")
+                                    val fill by animateColorAsState(if (selected) green.copy(alpha = 0.14f) else Color.Transparent, tween(220), label = "tab fill")
+                                    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(fill).clickable {
+                                        page = name
+                                        if (name == "Recent") { requestCallLogPermission(); loadRecent() }
+                                        if (name == "Contacts") requestContactsPermission()
+                                    }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(23.dp))
+                                        Text(name, color = tint, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                    }
                                 }
                             }
 
@@ -405,13 +397,13 @@ class MainActivity : ComponentActivity() {
                                                     .size(42.dp)
                                                     .clip(CircleShape)
                                                     .background(
-                                                        Color(0xFFE8EEF8)
+                                                        green.copy(alpha = 0.15f)
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
                                                     contact.first.take(1).uppercase(),
-                                                    color = Color(0xFF315A91),
+                                                    color = green,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
@@ -465,7 +457,7 @@ class MainActivity : ComponentActivity() {
                                                     .weight(1f)
                                                     .padding(3.dp)
                                                     .clip(RoundedCornerShape(18.dp))
-                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .background(green.copy(alpha = 0.065f))
                                                     .combinedClickable(
                                                         onClick = { number += key.first },
                                                         onLongClick = { if (key.first == "0") number += "+" }
@@ -475,13 +467,14 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 Text(
                                                     key.first,
-                                                    fontSize = 24.sp,
-                                                    fontWeight = FontWeight.Medium
+                                                    fontSize = 30.sp,
+                                                    color = dark,
+                                                    fontWeight = FontWeight.Normal
                                                 )
                                                 Text(
                                                     key.second,
-                                                    fontSize = 9.sp,
-                                                    color = Color.Gray
+                                                    fontSize = 10.sp,
+                                                    color = dark.copy(alpha = 0.65f)
                                                 )
                                             }
                                         }
@@ -508,7 +501,7 @@ class MainActivity : ComponentActivity() {
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = green
                                         ),
-                                        modifier = Modifier.size(64.dp)
+                                        modifier = Modifier.size(70.dp)
                                     ) {
                                         Icon(Icons.Default.Call, contentDescription = "Place call", modifier = Modifier.size(28.dp), tint = Color.White)
                                     }

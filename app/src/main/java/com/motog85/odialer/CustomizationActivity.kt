@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class CustomizationActivity : ComponentActivity() {
+    private val wallpaperUri = mutableStateOf<String?>(null)
     private val wallpaperPicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -32,11 +33,13 @@ class CustomizationActivity : ComponentActivity() {
                 )
             } catch (_: Exception) { }
             ODialerThemes.saveWallpaper(this, uri.toString())
+            wallpaperUri.value = uri.toString()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        wallpaperUri.value = ODialerThemes.getWallpaper(this)
         setContent {
             var selected by remember {
                 mutableStateOf(ODialerThemes.getSelectedTheme(this))
@@ -85,13 +88,16 @@ class CustomizationActivity : ComponentActivity() {
                         )
                     ) { Text("Choose wallpaper from Gallery") }
                     Text(
-                        if (ODialerThemes.getWallpaper(this@CustomizationActivity) != null)
+                        if (wallpaperUri.value != null)
                             "Gallery wallpaper saved"
                         else "No gallery wallpaper selected",
                         color = Color(palette.text), fontSize = 13.sp
                     )
+                    if (wallpaperUri.value != null) {
+                        TextButton(onClick = { ODialerThemes.clearWallpaper(this@CustomizationActivity); wallpaperUri.value = null }) { Text("Remove call wallpaper") }
+                    }
                     Text(
-                        "Theme is applied to the main dialer. Wallpaper selection is saved for the next call-screen integration.",
+                        "Theme colours apply to dialer and call controls. Gallery wallpaper appears on the call screen.",
                         color = Color(palette.text), fontSize = 12.sp
                     )
                 }

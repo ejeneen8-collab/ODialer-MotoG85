@@ -37,6 +37,10 @@ object ODialerThemes {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_WALLPAPER, null)
 
+    fun clearWallpaper(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_WALLPAPER).apply()
+    }
+
     fun saveWallpaper(context: Context, uri: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_WALLPAPER, uri).apply()

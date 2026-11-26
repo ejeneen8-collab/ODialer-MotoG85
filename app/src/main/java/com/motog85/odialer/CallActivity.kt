@@ -1,6 +1,15 @@
 package com.motog85.odialer
 
 import android.content.Intent
+import android.graphics.ImageDecoder
+import androidx.compose.foundation.Image
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -74,11 +83,30 @@ class CallActivity : ComponentActivity() {
                 }
             }
 
-            MaterialTheme {
+            val palette = ODialerThemes.palettes.firstOrNull { it.name == ODialerThemes.getSelectedTheme(this@CallActivity) } ?: ODialerThemes.palettes.first()
+            val accent = Color(palette.primary)
+            val wallpaperUri = ODialerThemes.getWallpaper(this@CallActivity)
+            val wallpaper by produceState<android.graphics.Bitmap?>(null, wallpaperUri) {
+                value = withContext(Dispatchers.IO) {
+                    try {
+                        wallpaperUri?.let { uri ->
+                            ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, Uri.parse(uri))) { decoder, info, _ ->
+                                val factor = (1600f / maxOf(info.size.width, info.size.height)).coerceAtMost(1f)
+                                decoder.setTargetSize((info.size.width * factor).toInt().coerceAtLeast(1), (info.size.height * factor).toInt().coerceAtLeast(1))
+                                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            }
+                        }
+                    } catch (_: Exception) { null }
+                }
+            }
+            MaterialTheme(colorScheme = darkColorScheme(primary = accent)) {
                 Surface(
                     modifier = Modifier.fillMaxSize().safeDrawingPadding(),
                     color = Color(0xFF101D31)
                 ) {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101D31), accent.copy(alpha = 0.30f), Color(0xFF101D31))))) {
+                        wallpaper?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                        if (wallpaper != null) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.65f)))
                     Column(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 30.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -90,7 +118,7 @@ class CallActivity : ComponentActivity() {
                             Spacer(Modifier.height(30.dp))
                             Box(
                                 modifier = Modifier.size(104.dp).background(
-                                    Color(0xFF263B59), CircleShape
+                                    accent.copy(alpha = 0.45f), CircleShape
                                 ),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -259,6 +287,7 @@ class CallActivity : ComponentActivity() {
                         }
                     }
                 }
+                }
             }
 
             if (recordMessage) {
@@ -313,6 +342,16 @@ private fun ControlButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val iconTint = when (label) {
+        "Mute" -> Color(0xFFFFB74D)
+        "Keypad" -> Color(0xFF90CAF9)
+        "Speaker" -> Color(0xFF81C784)
+        "Bluetooth" -> Color(0xFF80CBC4)
+        "Hold", "Resume" -> Color(0xFFCE93D8)
+        "Record" -> Color(0xFFFF8A80)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val controlColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else Color(0xFF263B59), tween(200), label = "call control")
     Column(
         modifier = Modifier.width(92.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -324,7 +363,7 @@ private fun ControlButton(
             contentPadding = PaddingValues(0.dp),
             shape = CircleShape,
             colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = if (selected) Color(0xFF00A86B) else Color(0xFF263B59),
+                containerColor = controlColor,
                 contentColor = Color.White,
                 disabledContainerColor = Color(0xFF1D2B40),
                 disabledContentColor = Color(0xFF718096)
@@ -342,7 +381,7 @@ private fun ControlButton(
                 "Merge" -> Icons.Default.CallMerge
                 else -> Icons.Default.Call
             }
-            Icon(symbol, contentDescription = label, modifier = Modifier.size(25.dp))
+            Icon(symbol, contentDescription = label, tint = if (!enabled) Color(0xFF718096) else if (selected) Color.White else iconTint, modifier = Modifier.size(25.dp))
         }
         Spacer(Modifier.height(5.dp))
         Text(label, color = if (enabled) Color.White else Color(0xFF718096),
