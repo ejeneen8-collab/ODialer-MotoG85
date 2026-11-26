@@ -1,5 +1,12 @@
 package com.motog85.odialer
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.ui.draw.blur
 import android.content.Intent
 import android.graphics.ImageDecoder
 import androidx.compose.foundation.Image
@@ -39,6 +46,19 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 class CallActivity : ComponentActivity() {
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) CallRecorder.start(this, CallStore.currentCall)
+        else CallRecorder.report("Microphone permission denied")
+    }
+
+    private fun startConsentedRecording() {
+        if (checkSelfPermission(CallRecorder.CAPTURE_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            CallRecorder.report("Two-way audio permission missing. Authorized privileged installation required.")
+        } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else CallRecorder.start(this, CallStore.currentCall)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(
@@ -63,6 +83,16 @@ class CallActivity : ComponentActivity() {
             val muted = CallStore.muted
             var keypadVisible by remember { mutableStateOf(false) }
             var recordMessage by remember { mutableStateOf(false) }
+            val isRecording = CallRecorder.recording
+            var recordSeconds by remember { mutableLongStateOf(0L) }
+            var animateIn by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { animateIn = true }
+            LaunchedEffect(isRecording) {
+                while (isRecording) {
+                    recordSeconds = ((SystemClock.elapsedRealtime() - CallRecorder.startedAt) / 1000).coerceAtLeast(0)
+                    delay(500)
+                }
+            }
             var elapsed by remember { mutableLongStateOf(0L) }
             val number = call?.details?.handle?.schemeSpecificPart.orEmpty()
             val contactName = remember(number) { lookupContactName(number) }
@@ -105,7 +135,7 @@ class CallActivity : ComponentActivity() {
                     color = Color(0xFF101D31)
                 ) {
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101D31), accent.copy(alpha = 0.30f), Color(0xFF101D31))))) {
-                        wallpaper?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                        wallpaper?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize().blur(22.dp), contentScale = ContentScale.Crop) }
                         if (wallpaper != null) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.65f)))
                     Column(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 30.dp),
@@ -113,8 +143,9 @@ class CallActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("ODialer", color = Color.White, fontSize = 27.sp,
-                                fontWeight = FontWeight.Bold)
+                            AnimatedVisibility(visible = animateIn, enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { -it / 2 }) {
+                                Text("ODialer", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                            }
                             Spacer(Modifier.height(30.dp))
                             Box(
                                 modifier = Modifier.size(104.dp).background(
@@ -152,6 +183,8 @@ class CallActivity : ComponentActivity() {
                                 try { call?.details?.accountHandle?.let { getSystemService(TelecomManager::class.java).getPhoneAccount(it)?.label?.toString() }.orEmpty() } catch (_: Exception) { "" }
                             }
                             if (account.isNotBlank()) Text(account, color = Color(0xFF91A4BD), fontSize = 12.sp)
+                            if (isRecording) Text("● REC  ${formatDuration(recordSeconds)}", color = Color(0xFFFF7777), fontWeight = FontWeight.Bold)
+                            if (CallRecorder.message.isNotBlank()) Text(CallRecorder.message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center)
                         }
 
                         if (incoming) {
@@ -251,8 +284,8 @@ class CallActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceEvenly
                                     ) {
-                                        ControlButton("Record", false, true) {
-                                            recordMessage = true
+                                        ControlButton(if (isRecording) "Stop rec" else "Record", isRecording, active || isRecording) {
+                                            if (isRecording) CallRecorder.stop() else recordMessage = true
                                         }
                                         val canMerge = call?.details?.let {
                                             (it.callCapabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0
@@ -295,10 +328,13 @@ class CallActivity : ComponentActivity() {
                     onDismissRequest = { recordMessage = false },
                     title = { Text("Call recording") },
                     text = {
-                        Text("इस डिवाइस पर Android/Motorola की अनुमति और क्षेत्रीय नियमों के बिना दो-तरफ़ा मोबाइल कॉल रिकॉर्डिंग उपलब्ध नहीं कराई जा सकती। यह बटन रिकॉर्डिंग शुरू नहीं करता।")
+                        Text("Start recording only after telling the other participant and obtaining their consent. Recording is saved privately on this phone.")
                     },
                     confirmButton = {
-                        TextButton(onClick = { recordMessage = false }) { Text("ठीक है") }
+                        TextButton(onClick = { recordMessage = false; startConsentedRecording() }) { Text("Consent obtained — Start") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { recordMessage = false }) { Text("Cancel") }
                     }
                 )
             }
@@ -348,7 +384,7 @@ private fun ControlButton(
         "Speaker" -> Color(0xFF81C784)
         "Bluetooth" -> Color(0xFF80CBC4)
         "Hold", "Resume" -> Color(0xFFCE93D8)
-        "Record" -> Color(0xFFFF8A80)
+        "Record", "Stop rec" -> Color(0xFFFF8A80)
         else -> MaterialTheme.colorScheme.primary
     }
     val controlColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else Color(0xFF263B59), tween(200), label = "call control")
@@ -377,7 +413,7 @@ private fun ControlButton(
                 "Hold" -> Icons.Default.Pause
                 "Resume" -> Icons.Default.PlayArrow
                 "Add call" -> Icons.Default.Add
-                "Record" -> Icons.Default.FiberManualRecord
+                "Record", "Stop rec" -> Icons.Default.FiberManualRecord
                 "Merge" -> Icons.Default.CallMerge
                 else -> Icons.Default.Call
             }

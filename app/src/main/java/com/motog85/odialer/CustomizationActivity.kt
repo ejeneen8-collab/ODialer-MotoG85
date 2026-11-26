@@ -56,6 +56,7 @@ class CustomizationActivity : ComponentActivity() {
                     TextButton(onClick = { finish() }) { Text("← Back") }
                     Text("ODialer Settings", fontSize = 27.sp,
                         fontWeight = FontWeight.Bold, color = Color(palette.text))
+                    Button(onClick = { startActivity(Intent(this@CustomizationActivity, RecordingsActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("Call recordings") }
                     Text("Choose app colour theme", color = Color(palette.text))
 
                     ODialerThemes.palettes.forEach { item ->

@@ -21,7 +21,10 @@ object CallStore {
 
     val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
-            mainHandler.post { revision++ }
+            mainHandler.post {
+                if (state != Call.STATE_ACTIVE) CallRecorder.stopFor(call)
+                revision++
+            }
         }
         override fun onDetailsChanged(call: Call, details: Call.Details) {
             mainHandler.post { revision++ }
@@ -73,6 +76,7 @@ class PhoneInCallService : InCallService() {
     }
 
     override fun onCallRemoved(call: Call) {
+        CallRecorder.stopFor(call)
         CallStore.detach(call)
         super.onCallRemoved(call)
     }
@@ -85,6 +89,7 @@ class PhoneInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        CallRecorder.stop()
         if (CallStore.service === this) CallStore.service = null
         super.onDestroy()
     }
