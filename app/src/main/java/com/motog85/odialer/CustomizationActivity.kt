@@ -3,6 +3,7 @@ package com.motog85.odialer
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,7 +57,14 @@ class CustomizationActivity : ComponentActivity() {
                     TextButton(onClick = { finish() }) { Text("← Back") }
                     Text("ODialer Settings", fontSize = 27.sp,
                         fontWeight = FontWeight.Bold, color = Color(palette.text))
-                    Button(onClick = { startActivity(Intent(this@CustomizationActivity, RecordingsActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("Call recordings") }
+                    Button(onClick = { startActivity(Intent(this@CustomizationActivity, RecordingsActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("ODialer recordings (legacy)") }
+                    Button(onClick = {
+                        val launch = packageManager.getLaunchIntentForPackage("com.chiller3.bcr")
+                        if (launch != null) {
+                            try { startActivity(launch) } catch (_: Exception) { Toast.makeText(this@CustomizationActivity, "Unable to open BCR", Toast.LENGTH_SHORT).show() }
+                        } else Toast.makeText(this@CustomizationActivity, "BCR is not installed or available", Toast.LENGTH_SHORT).show()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Automatic recording • Open BCR") }
+                    Text("BCR manages automatic recording separately. Its settings are not changed by ODialer.", color = Color(palette.text), fontSize = 12.sp)
                     Text("Choose app colour theme", color = Color(palette.text))
 
                     ODialerThemes.palettes.forEach { item ->

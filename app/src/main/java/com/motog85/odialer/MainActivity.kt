@@ -19,6 +19,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val setupDone = mutableStateOf(false)
     private val selectedThemeName = mutableStateOf("Emerald")
     private var pendingNumber = ""
+    private val favorites = mutableStateOf<Set<String>>(emptySet())
     private val incomingNumber = mutableStateOf<String?>(null)
 
     private val contactsPermission =
@@ -102,6 +106,7 @@ class MainActivity : ComponentActivity() {
 
         setupDone.value = isDefaultDialer()
         selectedThemeName.value = ODialerThemes.getSelectedTheme(this)
+        favorites.value = DialerExtras.favorites(this)
 
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED) {
@@ -114,6 +119,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var number by rememberSaveable { mutableStateOf("") }
             var page by rememberSaveable { mutableStateOf("Dialer") }
+            var noteNumber by rememberSaveable { mutableStateOf<String?>(null) }
+            var recentFilter by rememberSaveable { mutableStateOf("All") }
+            var recentQuery by rememberSaveable { mutableStateOf("") }
+            var favoritesOnly by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(incomingNumber.value) {
                 incomingNumber.value?.let { number = it; page = "Dialer"; incomingNumber.value = null }
             }
@@ -128,6 +137,9 @@ class MainActivity : ComponentActivity() {
                 darkColorScheme(primary = green, background = Color(palette.background), surface = Color(palette.background), onSurface = dark, onBackground = dark)
             else lightColorScheme(primary = green, background = Color(palette.background), surface = Color(palette.background), onSurface = dark, onBackground = dark)
             MaterialTheme(colorScheme = scheme) {
+                noteNumber?.let { selectedNumber ->
+                    CallNoteDialog(selectedNumber, onDismiss = { noteNumber = null })
+                }
                 Surface(
                     modifier = Modifier.fillMaxSize().safeDrawingPadding(),
                     color = background
@@ -290,14 +302,26 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.padding(vertical = 12.dp)
                                 )
 
-                                if (recentCalls.isEmpty()) {
+                                OutlinedTextField(value = recentQuery, onValueChange = { recentQuery = it },
+                                    label = { Text("Search call history") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf("All", "Missed", "Incoming", "Outgoing").forEach { type ->
+                                        FilterChip(selected = recentFilter == type, onClick = { recentFilter = type },
+                                            label = { Text(type, fontSize = 11.sp) })
+                                    }
+                                }
+                                val filteredCalls = recentCalls.filter { call ->
+                                    (recentFilter == "All" || call.type == recentFilter) &&
+                                        (call.name.contains(recentQuery, true) || call.number.contains(recentQuery))
+                                }
+                                if (filteredCalls.isEmpty()) {
                                     Text(
                                         "No recent calls available",
                                         color = Color.Gray
                                     )
                                 } else {
-                                    LazyColumn {
-                                        items(recentCalls) { call ->
+                                    LazyColumn(modifier = Modifier.weight(1f)) {
+                                        items(filteredCalls) { call ->
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -338,6 +362,9 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
 
+                                                IconButton(enabled = call.number.isNotBlank(), onClick = { noteNumber = call.number }) {
+                                                    Icon(Icons.Default.Edit, "Call note", tint = green)
+                                                }
                                                 TextButton(onClick = { startPhoneCall(call.number) }) {
                                                     Text("Call", color = green)
                                                 }
@@ -349,10 +376,23 @@ class MainActivity : ComponentActivity() {
                             } else if (page == "Contacts") {
                                 var query by rememberSaveable { mutableStateOf("") }
                                 OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Search contacts") }, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("All contacts") })
+                                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("Favorites") })
+                                }
+                                val filteredContacts = contacts.filter {
+                                    (!favoritesOnly || DialerExtras.key(it.second) in favorites.value) &&
+                                        (it.first.contains(query, true) || it.second.contains(query))
+                                }.sortedByDescending { DialerExtras.key(it.second) in favorites.value }
+                                if (filteredContacts.isEmpty()) Text("No matching contacts", color = Color.Gray)
                                 LazyColumn(modifier = Modifier.weight(1f)) {
-                                    items(contacts.filter { it.first.contains(query, true) || it.second.contains(query) }) { contact ->
+                                    items(filteredContacts) { contact ->
                                         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f).clickable { number = contact.second; page = "Dialer" }) { Text(contact.first, fontWeight = FontWeight.SemiBold); Text(contact.second, color = Color.Gray) }
+                                            val starred = DialerExtras.key(contact.second) in favorites.value
+                                            IconButton(onClick = { favorites.value = DialerExtras.toggleFavorite(this@MainActivity, contact.second) }) {
+                                                Icon(if (starred) Icons.Default.Star else Icons.Default.StarBorder, if (starred) "Remove favorite" else "Add favorite", tint = green)
+                                            }
                                             IconButton(onClick = { startPhoneCall(contact.second) }) { Icon(Icons.Default.Call, "Call", tint = green) }
                                         }
                                         HorizontalDivider()
@@ -372,9 +412,9 @@ class MainActivity : ComponentActivity() {
 
                                 val suggestions =
                                     if (number.isBlank()) {
-                                        contacts.take(15)
+                                        contacts.sortedByDescending { DialerExtras.key(it.second) in favorites.value }.take(15)
                                     } else {
-                                        contacts.filter { matchesDialQuery(it.first, it.second, number) }.take(15)
+                                        contacts.filter { matchesDialQuery(it.first, it.second, number) }.sortedByDescending { DialerExtras.key(it.second) in favorites.value }.take(15)
                                     }
 
                                 LazyColumn(

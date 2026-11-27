@@ -1,8 +1,5 @@
 package com.motog85.odialer
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -46,19 +43,6 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 class CallActivity : ComponentActivity() {
-    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) CallRecorder.start(this, CallStore.currentCall)
-        else CallRecorder.report("Microphone permission denied")
-    }
-
-    private fun startConsentedRecording() {
-        if (checkSelfPermission(CallRecorder.CAPTURE_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
-            CallRecorder.report("Two-way audio permission missing. Authorized privileged installation required.")
-        } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-        } else CallRecorder.start(this, CallStore.currentCall)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(
@@ -82,7 +66,7 @@ class CallActivity : ComponentActivity() {
             val routes = CallStore.supportedRoutes
             val muted = CallStore.muted
             var keypadVisible by remember { mutableStateOf(false) }
-            var recordMessage by remember { mutableStateOf(false) }
+            var noteNumber by remember { mutableStateOf<String?>(null) }
             val isRecording = CallRecorder.recording
             var recordSeconds by remember { mutableLongStateOf(0L) }
             var animateIn by remember { mutableStateOf(false) }
@@ -142,13 +126,13 @@ class CallActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
                             AnimatedVisibility(visible = animateIn, enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { -it / 2 }) {
-                                Text("ODialer", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                                Text("ODialer  •  Phone", color = Color(0xFFB9C7D9), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                             }
-                            Spacer(Modifier.height(30.dp))
+                            Spacer(Modifier.height(14.dp))
                             Box(
-                                modifier = Modifier.size(104.dp).background(
+                                modifier = Modifier.size(64.dp).background(
                                     accent.copy(alpha = 0.45f), CircleShape
                                 ),
                                 contentAlignment = Alignment.Center
@@ -156,15 +140,15 @@ class CallActivity : ComponentActivity() {
                                 Text(
                                     (contactName.ifBlank { number.ifBlank { "?" } })
                                         .take(1).uppercase(Locale.getDefault()),
-                                    color = Color.White, fontSize = 42.sp,
+                                    color = Color.White, fontSize = 28.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            Spacer(Modifier.height(18.dp))
+                            Spacer(Modifier.height(10.dp))
                             Text(contactName.ifBlank { "Unknown caller" },
                                 color = Color.White, fontSize = 25.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center)
+                                textAlign = TextAlign.Start)
                             Text(number, color = Color(0xFFB9C7D9), fontSize = 17.sp)
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -284,8 +268,8 @@ class CallActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceEvenly
                                     ) {
-                                        ControlButton(if (isRecording) "Stop rec" else "Record", isRecording, active || isRecording) {
-                                            if (isRecording) CallRecorder.stop() else recordMessage = true
+                                        ControlButton("Notes", false, active && number.isNotBlank()) {
+                                            noteNumber = number
                                         }
                                         val canMerge = call?.details?.let {
                                             (it.callCapabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0
@@ -323,21 +307,10 @@ class CallActivity : ComponentActivity() {
                 }
             }
 
-            if (recordMessage) {
-                AlertDialog(
-                    onDismissRequest = { recordMessage = false },
-                    title = { Text("Call recording") },
-                    text = {
-                        Text("Start recording only after telling the other participant and obtaining their consent. Recording is saved privately on this phone.")
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { recordMessage = false; startConsentedRecording() }) { Text("Consent obtained — Start") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { recordMessage = false }) { Text("Cancel") }
-                    }
-                )
+            noteNumber?.let { selectedNumber ->
+                CallNoteDialog(selectedNumber, onDismiss = { noteNumber = null })
             }
+
         }
     }
 
@@ -385,6 +358,7 @@ private fun ControlButton(
         "Bluetooth" -> Color(0xFF80CBC4)
         "Hold", "Resume" -> Color(0xFFCE93D8)
         "Record", "Stop rec" -> Color(0xFFFF8A80)
+        "Notes" -> Color(0xFFFFD180)
         else -> MaterialTheme.colorScheme.primary
     }
     val controlColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else Color(0xFF263B59), tween(200), label = "call control")
@@ -415,6 +389,7 @@ private fun ControlButton(
                 "Add call" -> Icons.Default.Add
                 "Record", "Stop rec" -> Icons.Default.FiberManualRecord
                 "Merge" -> Icons.Default.CallMerge
+                "Notes" -> Icons.Default.Edit
                 else -> Icons.Default.Call
             }
             Icon(symbol, contentDescription = label, tint = if (!enabled) Color(0xFF718096) else if (selected) Color.White else iconTint, modifier = Modifier.size(25.dp))
