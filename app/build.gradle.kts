@@ -12,8 +12,8 @@ android {
         applicationId = "com.motog85.odialer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "7.0"
+        versionCode = 8
+        versionName = "8.0"
     }
 
     buildFeatures { compose = true }

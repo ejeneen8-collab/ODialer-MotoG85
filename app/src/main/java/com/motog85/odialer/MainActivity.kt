@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -59,7 +60,8 @@ data class RecentCall(
 @OptIn(ExperimentalFoundationApi::class)
 class MainActivity : ComponentActivity() {
 
-    private val contacts = mutableStateListOf<Pair<String, String>>()
+    private data class ContactEntry(val first: String, val second: String, val lookupUri: Uri?)
+    private val contacts = mutableStateListOf<ContactEntry>()
     private val recentCalls = mutableStateListOf<RecentCall>()
     private val setupDone = mutableStateOf(false)
     private val selectedThemeName = mutableStateOf("Emerald")
@@ -123,6 +125,7 @@ class MainActivity : ComponentActivity() {
             var recentFilter by rememberSaveable { mutableStateOf("All") }
             var recentQuery by rememberSaveable { mutableStateOf("") }
             var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+            var saveNumber by rememberSaveable { mutableStateOf<String?>(null) }
             LaunchedEffect(incomingNumber.value) {
                 incomingNumber.value?.let { number = it; page = "Dialer"; incomingNumber.value = null }
             }
@@ -137,6 +140,23 @@ class MainActivity : ComponentActivity() {
                 darkColorScheme(primary = green, background = Color(palette.background), surface = Color(palette.background), onSurface = dark, onBackground = dark)
             else lightColorScheme(primary = green, background = Color(palette.background), surface = Color(palette.background), onSurface = dark, onBackground = dark)
             MaterialTheme(colorScheme = scheme) {
+                saveNumber?.let { selected ->
+                    AlertDialog(
+                        onDismissRequest = { saveNumber = null },
+                        title = { Text("Save contact") },
+                        text = { Column {
+                            Text(selected)
+                            TextButton(onClick = { saveNumber = null; openContactEditor(selected) }) {
+                                Text("Create new contact")
+                            }
+                            TextButton(onClick = { saveNumber = null; addNumberToContact(selected) }) {
+                                Text("Add to existing contact")
+                            }
+                        } },
+                        confirmButton = {},
+                        dismissButton = { TextButton(onClick = { saveNumber = null }) { Text("Cancel") } }
+                    )
+                }
                 noteNumber?.let { selectedNumber ->
                     CallNoteDialog(selectedNumber, onDismiss = { noteNumber = null })
                 }
@@ -375,6 +395,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             } else if (page == "Contacts") {
                                 var query by rememberSaveable { mutableStateOf("") }
+                                FilledTonalButton(onClick = { openContactEditor() }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.PersonAdd, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Create contact")
+                                }
                                 OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Search contacts") }, modifier = Modifier.fillMaxWidth())
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("All contacts") })
@@ -388,7 +413,13 @@ class MainActivity : ComponentActivity() {
                                 LazyColumn(modifier = Modifier.weight(1f)) {
                                     items(filteredContacts) { contact ->
                                         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f).clickable { number = contact.second; page = "Dialer" }) { Text(contact.first, fontWeight = FontWeight.SemiBold); Text(contact.second, color = Color.Gray) }
+                                            Column(Modifier.weight(1f).combinedClickable(
+                                                onClick = { number = contact.second; page = "Dialer" },
+                                                onLongClick = { contact.lookupUri?.let { openContactDetails(it) } }
+                                            )) { Text(contact.first, fontWeight = FontWeight.SemiBold); Text(contact.second, color = Color.Gray) }
+                                            IconButton(enabled = contact.lookupUri != null, onClick = { contact.lookupUri?.let { editContact(it) } }) {
+                                                Icon(Icons.Default.Edit, "Edit contact", tint = green)
+                                            }
                                             val starred = DialerExtras.key(contact.second) in favorites.value
                                             IconButton(onClick = { favorites.value = DialerExtras.toggleFavorite(this@MainActivity, contact.second) }) {
                                                 Icon(if (starred) Icons.Default.Star else Icons.Default.StarBorder, if (starred) "Remove favorite" else "Add favorite", tint = green)
@@ -528,7 +559,13 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Spacer(Modifier.weight(1f))
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                        IconButton(onClick = {
+                                            if (number.isBlank()) openContactEditor() else saveNumber = number
+                                        }) {
+                                            Icon(Icons.Default.PersonAdd, contentDescription = "Save contact", tint = green)
+                                        }
+                                    }
                                     Button(
                                         enabled = number.isNotBlank(),
                                         contentPadding = PaddingValues(0.dp),
@@ -650,6 +687,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Use the installed Android Contacts editor so account selection, fields,
+    // sync and user confirmation are handled by the device's Contacts app.
+    private fun openContactEditor(number: String = "") {
+        launchContactsIntent(Intent(Intent.ACTION_INSERT).apply {
+            type = ContactsContract.RawContacts.CONTENT_TYPE
+            if (number.isNotBlank()) putExtra(ContactsContract.Intents.Insert.PHONE, number)
+            putExtra("finishActivityOnSaveCompleted", true)
+        })
+    }
+
+    private fun addNumberToContact(number: String) {
+        launchContactsIntent(Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
+            type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
+            putExtra(ContactsContract.Intents.Insert.PHONE, number)
+            putExtra("finishActivityOnSaveCompleted", true)
+        })
+    }
+
+    private fun editContact(uri: Uri) {
+        launchContactsIntent(Intent(Intent.ACTION_EDIT, uri).apply {
+            putExtra("finishActivityOnSaveCompleted", true)
+        })
+    }
+
+    private fun openContactDetails(uri: Uri) {
+        launchContactsIntent(Intent(Intent.ACTION_VIEW, uri))
+    }
+
+    private fun launchContactsIntent(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No compatible Contacts app installed", Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Contacts editor unavailable. Check Contacts permissions.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun loadContacts() {
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) !=
             PackageManager.PERMISSION_GRANTED) return
@@ -660,7 +735,9 @@ class MainActivity : ComponentActivity() {
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY
             ),
             null,
             null,
@@ -675,10 +752,16 @@ class MainActivity : ComponentActivity() {
                 ContactsContract.CommonDataKinds.Phone.NUMBER
             )
 
+            val idIndex = it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+            val lookupIndex = it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
             while (it.moveToNext()) {
                 val name = it.getString(nameIndex) ?: ""
                 val phone = it.getString(numberIndex) ?: ""
-                contacts.add(name to phone)
+                val lookup = it.getString(lookupIndex)
+                val uri = lookup?.takeIf { key -> key.isNotBlank() }?.let { key ->
+                    ContactsContract.Contacts.getLookupUri(it.getLong(idIndex), key)
+                }
+                contacts.add(ContactEntry(name, phone, uri))
             }
         }
     }
