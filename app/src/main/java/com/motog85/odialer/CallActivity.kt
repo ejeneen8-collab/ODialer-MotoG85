@@ -131,14 +131,15 @@ class CallActivity : ComponentActivity() {
                             modifier = Modifier.matchParentSize().blur(22.dp), contentScale = ContentScale.Crop) }
                         if (wallpaper != null) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
                         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 22.dp, vertical = 14.dp)) {
-                            val compact = maxHeight < 650.dp
+                            val screenHeight = maxHeight
+                            val compact = screenHeight < 650.dp
                             val buttonSize = if (compact) 54.dp else 68.dp
                             val rowGap = if (compact) 10.dp else 20.dp
                             val scroll = rememberScrollState()
                             Column(Modifier.fillMaxSize().verticalScroll(scroll),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 // Minimum total height keeps the controls near the bottom on tall screens.
-                                Column(Modifier.fillMaxWidth().heightIn(min = maxHeight),
+                                Column(Modifier.fillMaxWidth().heightIn(min = screenHeight),
                                     verticalArrangement = Arrangement.SpaceBetween,
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     AnimatedVisibility(visible = animateIn,
